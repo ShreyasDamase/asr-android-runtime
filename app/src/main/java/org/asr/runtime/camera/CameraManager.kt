@@ -74,6 +74,10 @@ class CameraManager(
     // Written on the main executor (bind/unbind), read from binder & TCP threads.
     @Volatile private var imageAnalysis: ImageAnalysis? = null
     @Volatile private var activeArraySize: android.graphics.Rect? = null
+    // Lens values from the static camera characteristics. Some phones report them
+    // only here and leave the per-frame capture result empty.
+    @Volatile private var staticIntrinsicCalibration: FloatArray? = null
+    @Volatile private var staticLensDistortion: FloatArray? = null
 
     fun initialize(onReady: () -> Unit, onError: (Throwable) -> Unit = {}) {
         try {
@@ -148,8 +152,12 @@ class CameraManager(
             .setOutputImageFormat(config.imageFormat)
             .setTargetRotation(android.view.Surface.ROTATION_90)
 
-        // Lock AE frame rate to targetFps via Camera2 interop
-        // Many phones report lens values only in capture results, not in static characteristics.
+        // Lens values: phones report them in capture results, in static
+        // characteristics, or both. Prefer the capture result, fall back to static.
+        // Clear the previous camera's values so a switch never reuses them.
+        activeArraySize = null
+        staticIntrinsicCalibration = null
+        staticLensDistortion = null
         onCameraIntrinsics(null)
         var intrinsicsPending = true
         Camera2Interop.Extender(analysisBuilder).setSessionCaptureCallback(
@@ -162,17 +170,28 @@ class CameraManager(
                     if (!intrinsicsPending || generation != cameraOperationGeneration.get()) return
                     val active = activeArraySize ?: return
                     intrinsicsPending = false
-                    val intrinsics = CameraIntrinsics.fromCamera2(
+                    val fromResult = CameraIntrinsics.fromCamera2(
                         result.get(CaptureResult.LENS_INTRINSIC_CALIBRATION),
                         result.get(CaptureResult.LENS_DISTORTION),
                         active.width(),
                         active.height()
                     )
-                    Log.i(TAG, if (intrinsics != null) "Camera lens values found" else "Camera reports no lens values; publishing as uncalibrated")
+                    val intrinsics = fromResult ?: CameraIntrinsics.fromCamera2(
+                        staticIntrinsicCalibration,
+                        staticLensDistortion,
+                        active.width(),
+                        active.height()
+                    )
+                    Log.i(TAG, when {
+                        fromResult != null -> "Camera lens values found (capture result)"
+                        intrinsics != null -> "Camera lens values found (static characteristics)"
+                        else -> "Camera reports no lens values; publishing as uncalibrated"
+                    })
                     onCameraIntrinsics(intrinsics)
                 }
             }
         )
+        // Lock AE frame rate to targetFps via Camera2 interop
         Camera2Interop.Extender(analysisBuilder)
             .setCaptureRequestOption(
                 CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,
@@ -203,10 +222,18 @@ class CameraManager(
                     cameraSelector,
                     imageAnalysis
                 )
-                activeArraySize = camera?.let {
-                    Camera2CameraInfo.from(it.cameraInfo)
-                        .getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+                val characteristics = camera?.let { Camera2CameraInfo.from(it.cameraInfo) }
+                // Lens values first: the capture callback waits for activeArraySize.
+                staticIntrinsicCalibration =
+                    characteristics?.getCameraCharacteristic(CameraCharacteristics.LENS_INTRINSIC_CALIBRATION)
+                // LENS_DISTORTION exists from API 28; the fastdds flavor still runs on 26-27.
+                staticLensDistortion = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                    characteristics?.getCameraCharacteristic(CameraCharacteristics.LENS_DISTORTION)
+                } else {
+                    null
                 }
+                activeArraySize =
+                    characteristics?.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
                 Log.i(TAG, "Camera Started with lens facing ${config.lensFacing}")
                 state = ModuleState.RUNNING
                 onCameraStarted()
