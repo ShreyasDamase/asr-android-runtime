@@ -408,6 +408,9 @@ class AsrService : LifecycleService(), Ros2Runtime.Listener {
             onCameraIntrinsics = { intrinsics ->
                 reportedIntrinsics = intrinsics
                 ros2Runtime.setCameraIntrinsics(calibrationOverride() ?: intrinsics)
+                // Lens values arrive after the camera.id command result; resend the state
+                // so its calibration field matches the camera now streaming.
+                if (intrinsics != null) serviceScope.launch(Dispatchers.IO) { publishConfigState() }
             }
         ).apply {
             this.lifecycleOwner = this@AsrService
