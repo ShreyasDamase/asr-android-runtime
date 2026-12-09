@@ -55,6 +55,7 @@ class Ros2Runtime(private val context: Context) {
     private var discoveryPollingRunnable: Runnable? = null
     @Volatile private var cameraIntrinsics: CameraIntrinsics? = null
     @Volatile private var streamIntrinsics: DoubleArray? = null
+    private var streamLens: CameraIntrinsics? = null
     private var streamWidth = 0
     private var streamHeight = 0
     @Volatile private var imuMinIntervalNs = 0L
@@ -763,9 +764,11 @@ $traceRows
             NativeRos2Bridge.publishCompressedImage("camera/image/compressed", data, "jpeg", stampNs)
             val lens = cameraIntrinsics
             var stream = streamIntrinsics
-            if (stream == null || streamWidth != width || streamHeight != height) {
+            // Compare the lens too: a camera switch can land between reading it and caching.
+            if (stream == null || streamLens !== lens || streamWidth != width || streamHeight != height) {
                 stream = lens?.forStream(width, height) ?: DoubleArray(4)
                 streamIntrinsics = stream
+                streamLens = lens
                 streamWidth = width
                 streamHeight = height
             }

@@ -78,6 +78,8 @@ class CameraManager(
     // only here and leave the per-frame capture result empty.
     @Volatile private var staticIntrinsicCalibration: FloatArray? = null
     @Volatile private var staticLensDistortion: FloatArray? = null
+    // Focal length in pixels from the lens optics, to check or replace the values above.
+    @Volatile private var opticsFocalPx: DoubleArray? = null
 
     fun initialize(onReady: () -> Unit, onError: (Throwable) -> Unit = {}) {
         try {
@@ -158,6 +160,7 @@ class CameraManager(
         activeArraySize = null
         staticIntrinsicCalibration = null
         staticLensDistortion = null
+        opticsFocalPx = null
         onCameraIntrinsics(null)
         var intrinsicsPending = true
         Camera2Interop.Extender(analysisBuilder).setSessionCaptureCallback(
@@ -170,21 +173,26 @@ class CameraManager(
                     if (!intrinsicsPending || generation != cameraOperationGeneration.get()) return
                     val active = activeArraySize ?: return
                     intrinsicsPending = false
+                    val optics = opticsFocalPx
                     val fromResult = CameraIntrinsics.fromCamera2(
                         result.get(CaptureResult.LENS_INTRINSIC_CALIBRATION),
                         result.get(CaptureResult.LENS_DISTORTION),
                         active.width(),
-                        active.height()
+                        active.height(),
+                        optics
                     )
-                    val intrinsics = fromResult ?: CameraIntrinsics.fromCamera2(
+                    val fromStatic = fromResult ?: CameraIntrinsics.fromCamera2(
                         staticIntrinsicCalibration,
                         staticLensDistortion,
                         active.width(),
-                        active.height()
+                        active.height(),
+                        optics
                     )
+                    val intrinsics = fromStatic ?: CameraIntrinsics.fromOptics(optics, active.width(), active.height())
                     Log.i(TAG, when {
                         fromResult != null -> "Camera lens values found (capture result)"
-                        intrinsics != null -> "Camera lens values found (static characteristics)"
+                        fromStatic != null -> "Camera lens values found (static characteristics)"
+                        intrinsics != null -> "Camera lens values estimated from focal length and sensor size"
                         else -> "Camera reports no lens values; publishing as uncalibrated"
                     })
                     onCameraIntrinsics(intrinsics)
@@ -232,6 +240,11 @@ class CameraManager(
                 } else {
                     null
                 }
+                opticsFocalPx = CameraIntrinsics.opticsFocalPx(
+                    characteristics?.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull(),
+                    characteristics?.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE),
+                    characteristics?.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)
+                )
                 activeArraySize =
                     characteristics?.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
                 Log.i(TAG, "Camera Started with lens facing ${config.lensFacing}")
