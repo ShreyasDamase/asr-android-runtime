@@ -6,7 +6,7 @@ ASR Android Runtime turns an Android phone into a configurable sensor node for R
 
 ## Information accessed
 
-Depending on the modules you enable and the hardware available, the app can access camera frames, microphone samples, precise location, motion and IMU readings (including a device-provided step-counter reading where supported), environmental sensor readings, and battery state. Android permissions gate sensitive sensor access. You can leave modules disabled and revoke permissions in Android settings.
+Depending on the modules you enable and the hardware available, the app can access camera frames, microphone samples, precise location, IMU readings (accelerometer and gyroscope), environmental sensor readings, and battery state. Android permissions gate sensitive sensor access. You can leave modules disabled and revoke permissions in Android settings.
 
 The app stores preferences on your device, including sensor selection and transport settings. It creates a persistent random app-scoped node identifier and derives a one-byte node ID from it; it does not read Android ID to create this node ID. Connection messages sent to your configured destination may also include the derived node ID, device model, Android API level, app and protocol versions, and available sensor capabilities.
 

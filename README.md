@@ -166,7 +166,7 @@ ros2 topic pub --once /asr_android_250/config/set std_msgs/msg/String "{data: ca
 | `camera.id` | `auto`, or an ID from `camera.available` in `config/state` |
 | `camera.calibration` | `WxH,fx,fy,cx,cy,k1,k2,t1,t2,k3`, or `clear` |
 | `imu.rate_hz` | `0` to `1000`; `0` publishes every sample |
-| `sensors.<name>` | `true` or `false` for `camera`, `imu`, `environment`, `motion`, `audio`, `battery`, `gps` |
+| `sensors.<name>` | `true` or `false` for `camera`, `imu`, `environment`, `audio`, `battery`, `gps` |
 
 `ROS_DOMAIN_ID`, node name and `ROS_STATIC_PEERS` can only be changed on the phone. Use `ROS_STATIC_PEERS` on networks that block multicast.
 
@@ -235,7 +235,6 @@ Topics are relative to `/asr_android_<device-id>`. For example, a device with ID
 | `environment/pressure` | `sensor_msgs/msg/FluidPressure` | Pressure, when supported |
 | `environment/temperature` | `sensor_msgs/msg/Temperature` | Temperature, when supported |
 | `environment/relative_humidity` | `sensor_msgs/msg/RelativeHumidity` | Humidity, when supported |
-| `motion/steps` | `std_msgs/msg/UInt32` | Step count, when supported |
 | `audio/raw` | `std_msgs/msg/Int16MultiArray` | Microphone samples when audio capture is enabled |
 | `test/in` | `std_msgs/msg/String` | Inbound test/control message |
 | `flashlight` | `std_msgs/msg/String` | Inbound flashlight command |

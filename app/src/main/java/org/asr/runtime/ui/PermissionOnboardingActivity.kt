@@ -49,12 +49,6 @@ class PermissionOnboardingActivity : ComponentActivity() {
             "Publishes geographic coordinates to gps (NavSatFix) topic."
         ),
         PermissionItem(
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Manifest.permission.ACTIVITY_RECOGNITION else "",
-            "MOTION SENSORS",
-            "Allows motion readings, including step-counter values, to be published to ROS 2 when enabled.",
-            minSdk = Build.VERSION_CODES.Q
-        ),
-        PermissionItem(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.POST_NOTIFICATIONS else "",
             "NOTIFICATIONS",
             "Maintains persistent foreground service for ROS 2 background streaming.",

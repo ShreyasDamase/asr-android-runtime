@@ -9,7 +9,7 @@ Internal release worksheet. Complete and verify in Play Console separately for e
 | Camera frames | Camera module selected and runtime active; active DDS and/or TCP transports | Photos and videos | User-selected live stream; no app media archive found. |
 | Microphone PCM samples | Microphone module selected and runtime active; active DDS and/or TCP transports | Audio files / voice or sound recordings | User-selected live stream; no app audio archive found. |
 | GPS coordinates and related readings | GPS module selected and runtime active; active DDS and/or TCP transports | Location, precise location | Treat as precise location based on GPS and permission. |
-| Accelerometer, gyroscope, steps/motion, environment, battery | Respective module selected and runtime active; active DDS and/or TCP transports | Review Health and fitness, app activity, and other data categories as appropriate | Validate mapping against the current Play form definitions; avoid assuming that no category applies. |
+| Accelerometer, gyroscope, environment, battery | Respective module selected and runtime active; active DDS and/or TCP transports | Review Health and fitness, app activity, and other data categories as appropriate | Validate mapping against the current Play form definitions; avoid assuming that no category applies. |
 | Device model, Android API, app/protocol version, sensor capabilities | Sent in transport capability handshake | Device or other IDs / app info and performance / diagnostics as appropriate | Destination receives device model and configuration capabilities. |
 | One-byte node ID | Included in outgoing protocol messages | Device or other IDs | Derived from a stored random app-scoped UUID; the app no longer reads Android ID to generate it. |
 | Host and port configured in app | Used to establish TCP connection | Not necessarily transmitted as a user data field | Verify whether destination/service logs connection metadata. The app has no developer-operated receiver. |
@@ -31,7 +31,7 @@ Internal release worksheet. Complete and verify in Play Console separately for e
 
 - Whether the configured peers qualify as service providers or third parties for each disclosure and sharing answer. User-configured destinations do not automatically make data collection disappear from the form.
 - Whether any documented user-initiated-transfer or ephemeral-processing exception applies to each data type and route. Confirm against the current form requirements; do not infer a blanket exception.
-- Whether camera, audio, location, motion, device identifier, and device model/capability fields require collection declarations under the actual distribution and use.
+- Whether camera, audio, location, IMU, device identifier, and device model/capability fields require collection declarations under the actual distribution and use.
 - Whether the Data Safety encryption question should be answered “No” for this binary (TCP and default DDS are not encrypted; SROS2 is optional).
 - Whether diagnostics or connection metadata are retained by the configured ASR Studio/ROS 2 endpoint and who operates those endpoints.
 - Ensure the in-app disclosure, privacy policy, store listing, and saved form describe the same package and binary behavior.

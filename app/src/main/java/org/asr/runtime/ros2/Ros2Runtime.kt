@@ -678,10 +678,6 @@ $traceRows
         if (ready()) NativeRos2Bridge.publishNavSatFix("gps", latitude, longitude, altitude, accuracy, RosClock.toUnixNs(timestampNs))
     }
 
-    fun publishSteps(steps: Int) {
-        if (ready()) NativeRos2Bridge.publishUInt32("motion/steps", steps)
-    }
-
     fun publishAudio(data: ShortArray) {
         if (ready()) NativeRos2Bridge.publishInt16MultiArray("audio/raw", data)
     }

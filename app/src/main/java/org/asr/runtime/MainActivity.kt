@@ -63,7 +63,6 @@ class  MainActivity : ComponentActivity() {
         SensorConfigOption("camera", "CAMERA", "Camera frames"),
         SensorConfigOption("imu", "IMU", "Accelerometer + gyroscope"),
         SensorConfigOption("environment", "ENVIRONMENT", "Light, pressure, temperature, humidity"),
-        SensorConfigOption("motion", "MOTION SENSORS", "Streams motion data, including step-counter values, to ROS 2"),
         SensorConfigOption("audio", "MICROPHONE", "Audio input"),
         SensorConfigOption("gps", "GPS", "Location data"),
         SensorConfigOption("battery", "BATTERY", "Level and charging state")
@@ -102,9 +101,6 @@ class  MainActivity : ComponentActivity() {
             Manifest.permission.RECORD_AUDIO,
             Manifest.permission.ACCESS_FINE_LOCATION
         )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            permissions.add(Manifest.permission.ACTIVITY_RECOGNITION)
-        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             permissions.add(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -891,8 +887,6 @@ class  MainActivity : ComponentActivity() {
                 sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null
             "environment" -> listOf(Sensor.TYPE_LIGHT, Sensor.TYPE_PRESSURE, Sensor.TYPE_AMBIENT_TEMPERATURE, Sensor.TYPE_RELATIVE_HUMIDITY)
                 .any { sensorManager.getDefaultSensor(it) != null }
-            "motion" -> listOf(Sensor.TYPE_STEP_COUNTER, Sensor.TYPE_STEP_DETECTOR, Sensor.TYPE_SIGNIFICANT_MOTION)
-                .any { sensorManager.getDefaultSensor(it) != null }
             "battery" -> true
             else -> false
         }
@@ -951,9 +945,6 @@ class  MainActivity : ComponentActivity() {
         if ("camera" in moduleIds) add(Manifest.permission.CAMERA)
         if ("audio" in moduleIds) add(Manifest.permission.RECORD_AUDIO)
         if ("gps" in moduleIds) add(Manifest.permission.ACCESS_FINE_LOCATION)
-        if ("motion" in moduleIds && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            add(Manifest.permission.ACTIVITY_RECOGNITION)
-        }
         if (moduleIds.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             add(Manifest.permission.POST_NOTIFICATIONS)
         }

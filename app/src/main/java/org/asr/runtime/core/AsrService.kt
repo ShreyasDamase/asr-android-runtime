@@ -40,7 +40,6 @@ import org.asr.runtime.ros2.Ros2Runtime
 import org.asr.runtime.ros2.Ros2Status
 import org.asr.runtime.sensor.EnvironmentManager
 import org.asr.runtime.sensor.ImuManager
-import org.asr.runtime.sensor.MotionManager
 import org.asr.runtime.transport.LogTransport
 import org.asr.runtime.transport.TcpTransport
 import org.asr.runtime.transport.TransportManager
@@ -118,12 +117,12 @@ class AsrService : LifecycleService(), Ros2Runtime.Listener {
         const val ACTION_SET_ALIAS      = "org.asr.runtime.SET_ALIAS"
 
         private val SENSOR_RUNTIME_MODULE_IDS = listOf(
-            "camera", "imu", "environment", "motion", "audio", "battery", "speaker", "gps", "diagnostics"
+            "camera", "imu", "environment", "audio", "battery", "speaker", "gps", "diagnostics"
         )
 
         /** User-selectable acquisition modules; speaker and diagnostics remain service support modules. */
         val CONFIGURABLE_SENSOR_MODULE_IDS = listOf(
-            "camera", "imu", "environment", "motion", "audio", "battery", "gps"
+            "camera", "imu", "environment", "audio", "battery", "gps"
         )
 
         val PROFILES = mapOf(
@@ -150,7 +149,6 @@ class AsrService : LifecycleService(), Ros2Runtime.Listener {
     private lateinit var cameraManager:      CameraManager
     private lateinit var imuManager:         ImuManager
     private lateinit var environmentManager: EnvironmentManager
-    private lateinit var motionManager:      MotionManager
     private lateinit var audioRuntime:       AudioRuntime
     private lateinit var batteryManager:     BatteryManager
     private lateinit var speakerManager:     SpeakerManager
@@ -425,9 +423,6 @@ class AsrService : LifecycleService(), Ros2Runtime.Listener {
         environmentManager = EnvironmentManager(this, transportManager, deviceId) { kind, value, timestampNs ->
             ros2Runtime.publishEnvironment(kind, value.toDouble(), timestampNs)
         }
-        motionManager      = MotionManager(this) { steps ->
-            ros2Runtime.publishSteps(steps)
-        }
         audioRuntime       = AudioRuntime(this, transportManager, deviceId) { data ->
             ros2Runtime.publishAudio(data)
         }
@@ -451,7 +446,6 @@ class AsrService : LifecycleService(), Ros2Runtime.Listener {
             cameraManager,
             imuManager,
             environmentManager,
-            motionManager,
             audioRuntime,
             batteryManager,
             speakerManager,

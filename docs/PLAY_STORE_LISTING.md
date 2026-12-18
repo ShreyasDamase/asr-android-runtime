@@ -23,7 +23,7 @@ ASR Android Runtime reads the sensor groups you enable and sends their data to t
 • Microphone audio
 • GPS location
 • Accelerometer and gyroscope readings
-• Motion and environmental sensor data
+• IMU and environmental sensor data
 • Battery state
 
 Sensor availability depends on your device. Camera, microphone, and location features require Android permissions. You control which supported sensor groups are enabled.
