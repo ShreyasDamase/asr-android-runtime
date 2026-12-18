@@ -106,7 +106,9 @@ android {
         }
         release {
             manifestPlaceholders["asrServiceExported"] = "false"
-            isMinifyEnabled = false
+            // R8 shrinks and obfuscates libraries; app classes are kept (see proguard-rules.pro).
+            // Upload build/outputs/mapping/<variant>/mapping.txt with each bundle.
+            isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

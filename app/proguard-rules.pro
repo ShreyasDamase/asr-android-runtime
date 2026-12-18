@@ -6,3 +6,9 @@
 -keepclasseswithmembernames,includedescriptorclasses class * {
     native <methods>;
 }
+
+# Keep all ASR app classes and members: JNI callbacks (NativeRos2Bridge),
+# manifest components and reflection-free but safety-first for the native bridge.
+# R8 still shrinks/obfuscates third-party libraries and produces mapping.txt.
+-keep class org.asr.runtime.** { *; }
+-keepattributes SourceFile,LineNumberTable,*Annotation*,Signature,InnerClasses,EnclosingMethod
