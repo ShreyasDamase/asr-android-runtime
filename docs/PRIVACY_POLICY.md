@@ -31,7 +31,7 @@ You can stop with STOP in the app, or with "Stop streaming…" in the notificati
 
 START ON BOOT is off by default. When it is on, only the DDS node starts after a reboot; sensors wait until you open the app and tap START.
 
-REMOTE CONFIG is off by default. When it is on, any node on the same ROS_DOMAIN_ID can change camera and sensor settings and send flashlight and speaker commands.
+REMOTE CONFIG is off by default. When it is on, any node on the same ROS_DOMAIN_ID can change camera and sensor settings and send flashlight and speaker commands. A computer you connect over TCP, such as ASR Studio, can also start and stop sensors, including GPS, camera and microphone, while it is connected.
 
 ## Security
 
