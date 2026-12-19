@@ -28,10 +28,9 @@ class PersistentThemeController(private val activity: Activity) {
 
     fun apply(root: View) {
         applyToTree(root)
-        activity.window.statusBarColor = if (isDark) Color.rgb(11, 11, 11) else Color.rgb(245, 247, 250)
-        @Suppress("DEPRECATION")
-        run {
-            activity.window.decorView.systemUiVisibility = if (isDark) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        androidx.core.view.WindowCompat.getInsetsController(activity.window, root).apply {
+            isAppearanceLightStatusBars = !isDark
+            isAppearanceLightNavigationBars = !isDark
         }
     }
 

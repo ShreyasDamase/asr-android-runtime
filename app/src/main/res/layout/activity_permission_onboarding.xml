@@ -48,7 +48,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Choose the sensor modules you need in Runtime. Android will ask for each permission only when you enable a module that needs it. Sensor data is sent through the ROS 2 DDS or TCP connection you configure."
+                android:text="You choose which sensors to share with your robot on the next screen. Android asks for a permission only when you turn on a sensor that needs it. Nothing is shared until you connect and tap START."
                 android:fontFamily="@font/space_grotesk"
                 android:textColor="#666666"
                 android:textSize="14sp"

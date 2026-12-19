@@ -36,6 +36,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import kotlinx.coroutines.launch
 import org.asr.runtime.core.AsrService
+import org.asr.runtime.core.LocationStatus
 import org.asr.runtime.core.RuntimeState
 import org.asr.runtime.ros2.Ros2State
 import org.asr.runtime.databinding.ActivityMainBinding
@@ -50,21 +51,23 @@ import java.util.*
  */
 class  MainActivity : ComponentActivity() {
 
-    private companion object {
+    companion object {
+        /** Sent by the notification: open the app and ask before stopping. */
+        const val ACTION_CONFIRM_STOP = "org.asr.runtime.CONFIRM_STOP"
         private val ROS2_NODE_NAME = Regex("^[A-Za-z][A-Za-z0-9_]*$")
         private val IPV4_ADDRESS = Regex("^(25[0-5]|2[0-4]\\d|1?\\d?\\d)(\\.(25[0-5]|2[0-4]\\d|1?\\d?\\d)){3}$")
-        const val KEY_SENSOR_DISCLOSURE_ACCEPTED = "sensor_data_disclosure_v2_accepted"
-        const val KEY_EXIT_CONFIRMATION_VISIBLE = "exit_confirmation_visible"
+        private const val KEY_SENSOR_DISCLOSURE_ACCEPTED = "sensor_data_disclosure_v2_accepted"
+        private const val KEY_EXIT_CONFIRMATION_VISIBLE = "exit_confirmation_visible"
     }
 
     private data class SensorConfigOption(val id: String, val label: String, val detail: String)
 
     private val sensorConfigOptions = listOf(
-        SensorConfigOption("camera", "CAMERA", "Camera frames"),
+        SensorConfigOption("camera", "CAMERA", "Shares live video with your robot while streaming. A notification shows while it's on."),
         SensorConfigOption("imu", "IMU", "Accelerometer + gyroscope"),
         SensorConfigOption("environment", "ENVIRONMENT", "Light, pressure, temperature, humidity"),
-        SensorConfigOption("audio", "MICROPHONE", "Audio input"),
-        SensorConfigOption("gps", "GPS", "Location data"),
+        SensorConfigOption("audio", "MICROPHONE", "Shares live sound with your robot while streaming. A notification shows while it's on."),
+        SensorConfigOption("gps", "GPS", "Shares your precise location with your robot while streaming. A notification shows while it's on."),
         SensorConfigOption("battery", "BATTERY", "Level and charging state")
     )
 
@@ -72,6 +75,8 @@ class  MainActivity : ComponentActivity() {
     private lateinit var viewModel: MainViewModel
     private lateinit var themeController: PersistentThemeController
     private var exitConfirmationDialog: AlertDialog? = null
+    /** Runs when the user comes back from the Location settings page. */
+    private var afterLocationSettings: (() -> Unit)? = null
     private var tcpConnected = false
     private var initializingControls = true
     private var ros2ConfigEditing = false
@@ -142,6 +147,7 @@ class  MainActivity : ComponentActivity() {
             updateTransportModeBadge()
             updateUsbTetheringSettingsButton()
             updateRuntimeStatus(viewModel.runtimeState.value)
+            updateLocationChip(viewModel.locationSharing.value)
             updateRos2StatusColor(viewModel.ros2Status.value.state)
             updateClientStatusIndicator(tcpConnected)
             if (binding.layoutAdvancedDetails.visibility == View.VISIBLE) {
@@ -175,6 +181,7 @@ class  MainActivity : ComponentActivity() {
         // Bind to the service if it's already running to get live status
         val intent = Intent(this, AsrService::class.java)
         bindService(intent, connection, Context.BIND_AUTO_CREATE)
+        if (savedInstanceState == null) confirmStopIfRequested(this.intent)
         if (savedInstanceState?.getBoolean(KEY_EXIT_CONFIRMATION_VISIBLE) == true) {
             confirmExit()
         }
@@ -201,6 +208,16 @@ class  MainActivity : ComponentActivity() {
         container.addView(binding.cardTcpTransport, runtimeIndex + 2)
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        confirmStopIfRequested(intent)
+    }
+
+    private fun confirmStopIfRequested(intent: Intent?) {
+        if (intent?.action == ACTION_CONFIRM_STOP) confirmExit()
+    }
+
     override fun onResume() {
         super.onResume()
         updatePermissionTable()
@@ -208,6 +225,11 @@ class  MainActivity : ComponentActivity() {
         updateUsbTetheringSettingsButton()
         updateBatteryOptimizationWarning()
         handler.post(refreshRunnable)
+        if (sensorPanelExpanded) updateSensorOptionStatuses(currentModuleStatus)
+        afterLocationSettings?.let { resume ->
+            afterLocationSettings = null
+            resume()
+        }
     }
 
     override fun onPause() {
@@ -395,7 +417,7 @@ class  MainActivity : ComponentActivity() {
                 return@attachTactileFeedback
             }
             if (allPermissionsGranted()) {
-                startServiceIntent(AsrService.ACTION_START)
+                startConfiguredRuntime()
             } else {
                 requestPermissionsSafely()
             }
@@ -406,10 +428,15 @@ class  MainActivity : ComponentActivity() {
         }
 
         TactileFeedbackHelper.attachTactileFeedback(binding.runtimeCard.btnRestartRuntime) {
-            viewModel.restartRuntime()
-            Toast.makeText(this, "Restarting ASR Runtime...", Toast.LENGTH_SHORT).show()
+            withLocationTurnedOn(configuredSensorModules()) {
+                viewModel.restartRuntime()
+                Toast.makeText(this, "Restarting ASR Runtime...", Toast.LENGTH_SHORT).show()
+            }
         }
         binding.runtimeCard.txtRuntimeStatus.setOnClickListener { toggleSensorOutputPanel() }
+        binding.runtimeCard.rowLocationSharing.setOnClickListener {
+            if (!isLocationTurnedOn()) openLocationSettings()
+        }
 
         // Exit control is placed below the About ASR Runtime button.
         TactileFeedbackHelper.attachTactileFeedback(binding.btnDetailsToggle) {
@@ -458,6 +485,7 @@ class  MainActivity : ComponentActivity() {
     }
 
     private fun confirmExit() {
+        exitConfirmationDialog?.dismiss()
         val dialog = AlertDialog.Builder(this)
             .setTitle("EXIT ASR ANDROID?")
             .setMessage("This stops the runtime, releases active sensors, and disconnects TCP and ROS 2 before closing.")
@@ -475,6 +503,10 @@ class  MainActivity : ComponentActivity() {
             .create()
         exitConfirmationDialog = dialog
 
+        showStyled(dialog)
+    }
+
+    private fun showStyled(dialog: AlertDialog) {
         dialog.setOnShowListener {
             val dark = themeController.isDark
             val density = resources.displayMetrics.density
@@ -712,6 +744,38 @@ class  MainActivity : ComponentActivity() {
         })
     }
 
+    /** Shows a clear indicator on the main screen while GPS is in use. */
+    private fun updateLocationChip(status: LocationStatus?) {
+        val row = binding.runtimeCard.rowLocationSharing
+        row.visibility = if (status == null) View.GONE else View.VISIBLE
+        if (status == null) return
+        val dark = ::themeController.isInitialized && themeController.isDark
+        val primary = if (dark) Color.WHITE else Color.BLACK
+        val dot = when (status) {
+            is LocationStatus.Sharing -> if (dark) "#77C98A" else "#39834B"
+            LocationStatus.NotConnected -> if (dark) "#E5B86B" else "#9A6B17"
+            LocationStatus.TurnedOff -> if (dark) "#FF7373" else "#B4232D"
+        }
+        val value = when (status) {
+            is LocationStatus.Sharing -> "SHARING WITH ${status.destination.uppercase()}"
+            LocationStatus.NotConnected -> "ON · NOT CONNECTED"
+            LocationStatus.TurnedOff -> "OFF · TAP TO TURN ON"
+        }
+        binding.runtimeCard.txtLocationLabel.setTextColor(primary)
+        binding.runtimeCard.txtLocationLabel.text = android.text.SpannableString("● LOCATION").apply {
+            setSpan(android.text.style.ForegroundColorSpan(Color.parseColor(dot)), 0, 1, 0)
+        }
+        binding.runtimeCard.txtLocationSharing.setTextColor(primary)
+        binding.runtimeCard.txtLocationSharing.text = value
+        row.contentDescription = "Location: ${value.lowercase()}"
+        row.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 2f * resources.displayMetrics.density
+            setColor(Color.TRANSPARENT)
+            setStroke((resources.displayMetrics.density + 0.5f).toInt(), if (dark) Color.GRAY else Color.parseColor("#A0A0A0"))
+        }
+    }
+
     private fun setupSensorOutputPanel() {
         val dark = themeController.isDark
         val primary = if (dark) Color.WHITE else Color.BLACK
@@ -866,14 +930,31 @@ class  MainActivity : ComponentActivity() {
                 option.id in stagedSensorSelection -> "SELECTED"
                 else -> "OFF"
             }
+            val access = if (available) sensorAccessLabel(option.id) else ""
             sensorStatusViews[option.id]?.apply {
-                text = label
+                text = label + access
                 setTextColor(if (label == "RUNNING") {
                     if (dark) Color.parseColor("#77C98A") else Color.parseColor("#39834B")
                 } else if (label == "ERROR") {
                     if (dark) Color.parseColor("#FF7373") else Color.parseColor("#B4232D")
                 } else if (dark) Color.parseColor("#A0A0A0") else Color.parseColor("#737373"))
             }
+        }
+    }
+
+    /** Permission state, plus the phone's Location setting for GPS. Empty for sensors that need neither. */
+    private fun sensorAccessLabel(moduleId: String): String {
+        val permission = when (moduleId) {
+            "camera" -> Manifest.permission.CAMERA
+            "audio" -> Manifest.permission.RECORD_AUDIO
+            "gps" -> Manifest.permission.ACCESS_FINE_LOCATION
+            else -> return ""
+        }
+        val granted = ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+        return (if (granted) " · PERMISSION ALLOWED" else " · PERMISSION NOT ALLOWED") + when {
+            moduleId != "gps" -> ""
+            isLocationTurnedOn() -> " · LOCATION ON"
+            else -> " · LOCATION OFF"
         }
     }
 
@@ -907,11 +988,108 @@ class  MainActivity : ComponentActivity() {
         }
         if (missingPermissions.isNotEmpty()) {
             pendingSensorSelection = selection
-            ActivityCompat.requestPermissions(this, missingPermissions.toTypedArray(), PERMISSION_REQUEST_CODE)
+            ActivityCompat.requestPermissions(this, permissionsToRequest(selection), PERMISSION_REQUEST_CODE)
             return
         }
-        commitSensorSelection(selection)
-        closeSensorOutputPanel(discardChanges = false)
+        finishSensorSelection(selection)
+    }
+
+    private fun finishSensorSelection(selection: Set<String>) {
+        withLocationTurnedOn(selection) { usable ->
+            commitSensorSelection(usable)
+            closeSensorOutputPanel(discardChanges = false)
+        }
+    }
+
+    private fun startConfiguredRuntime() {
+        withLocationTurnedOn(configuredSensorModules()) { startServiceIntent(AsrService.ACTION_START) }
+    }
+
+    private fun isLocationTurnedOn(): Boolean = androidx.core.location.LocationManagerCompat.isLocationEnabled(
+        getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
+    )
+
+    private fun openLocationSettings(): Boolean = runCatching {
+        startActivity(Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+    }.onFailure {
+        Toast.makeText(this, "Open Android Settings and turn on Location", Toast.LENGTH_LONG).show()
+    }.isSuccess
+
+    /**
+     * Runs [action] with the sensors that can be used. If GPS is selected while the phone's Location
+     * setting is off, asks the user to turn it on first; without it the other sensors continue.
+     */
+    private fun withLocationTurnedOn(selection: Set<String>, action: (Set<String>) -> Unit) {
+        if ("gps" !in selection || isLocationTurnedOn()) {
+            action(selection)
+            return
+        }
+        showStyled(
+            AlertDialog.Builder(this)
+                .setTitle("TURN ON LOCATION?")
+                .setMessage("GPS is selected, but Location is off on this phone. Turn it on in Settings, then come back to ASR.")
+                .setPositiveButton("Turn on") { _, _ ->
+                    if (openLocationSettings()) {
+                        afterLocationSettings = {
+                            if (isLocationTurnedOn()) action(selection) else continueWithoutGps(selection, action)
+                        }
+                    }
+                }
+                .setNegativeButton("Not now") { _, _ -> continueWithoutGps(selection, action) }
+                .setCancelable(false)
+                .create()
+        )
+    }
+
+    private fun continueWithoutGps(selection: Set<String>, action: (Set<String>) -> Unit) {
+        val others = selection - "gps"
+        commitSensorSelection(others)
+        sensorToggleViews["gps"]?.isChecked = false
+        if (others.isEmpty()) {
+            Toast.makeText(this, "GPS is off. No other sensors are selected.", Toast.LENGTH_LONG).show()
+            return
+        }
+        Toast.makeText(this, "GPS is off. Other sensors keep working.", Toast.LENGTH_LONG).show()
+        action(others)
+    }
+
+    /** Explains a refused location permission and offers the prompt again or the App settings page. */
+    private fun showLocationPermissionNeeded(selection: Set<String>, action: (Set<String>) -> Unit) {
+        val canAskAgain = ActivityCompat.shouldShowRequestPermissionRationale(
+            this, Manifest.permission.ACCESS_FINE_LOCATION
+        )
+        showStyled(
+            AlertDialog.Builder(this)
+                .setTitle("LOCATION PERMISSION NEEDED")
+                .setMessage(
+                    "ASR needs precise location to send GPS data to your robot. " +
+                        if (canAskAgain) "Allow it to use GPS, or continue without GPS."
+                        else "Allow Location with precise location in App settings, then try again."
+                )
+                .setPositiveButton(if (canAskAgain) "Allow" else "App settings") { _, _ ->
+                    if (canAskAgain) {
+                        pendingSensorSelection = selection.takeIf { it != configuredSensorModules() }
+                        ActivityCompat.requestPermissions(
+                            this, permissionsToRequest(selection), PERMISSION_REQUEST_CODE
+                        )
+                    } else {
+                        startActivity(Intent(
+                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.fromParts("package", packageName, null)
+                        ))
+                    }
+                }
+                .setNegativeButton("Without GPS") { _, _ -> continueWithoutGps(selection, action) }
+                .setCancelable(false)
+                .create()
+        )
+    }
+
+    /** Android 12+ ignores a precise location request that does not also ask for approximate. */
+    private fun permissionsToRequest(selection: Set<String>): Array<String> {
+        val permissions = permissionsForSensors(selection)
+        return (if ("gps" in selection) permissions + Manifest.permission.ACCESS_COARSE_LOCATION else permissions)
+            .toTypedArray()
     }
 
     private fun commitSensorSelection(selection: Set<String>) {
@@ -981,6 +1159,10 @@ class  MainActivity : ComponentActivity() {
                         currentModuleStatus = status
                         if (sensorPanelExpanded) updateSensorOptionStatuses(status)
                     }
+                }
+
+                launch {
+                    viewModel.locationSharing.collect { updateLocationChip(it) }
                 }
 
                 launch {
@@ -1127,7 +1309,7 @@ class  MainActivity : ComponentActivity() {
     private fun requestPermissionsSafely() {
         ActivityCompat.requestPermissions(
             this,
-            permissionsForSensors(configuredSensorModules()).toTypedArray(),
+            permissionsToRequest(configuredSensorModules()),
             PERMISSION_REQUEST_CODE
         )
     }
@@ -1138,13 +1320,19 @@ class  MainActivity : ComponentActivity() {
             if (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) {
                 val selection = pendingSensorSelection
                 pendingSensorSelection = null
-                if (selection != null) {
-                    commitSensorSelection(selection)
-                    closeSensorOutputPanel(discardChanges = false)
-                } else startServiceIntent(AsrService.ACTION_START)
+                if (selection != null) finishSensorSelection(selection) else startConfiguredRuntime()
             } else {
+                val applying = pendingSensorSelection
                 pendingSensorSelection = null
-                Toast.makeText(this, "Permissions required for ASR", Toast.LENGTH_LONG).show()
+                val selection = applying ?: configuredSensorModules()
+                val denied = permissionsForSensors(selection).filter {
+                    ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+                }
+                if (denied == listOf(Manifest.permission.ACCESS_FINE_LOCATION)) {
+                    showLocationPermissionNeeded(selection) { usable ->
+                        if (applying != null) finishSensorSelection(usable) else startConfiguredRuntime()
+                    }
+                } else Toast.makeText(this, "Permissions required for ASR", Toast.LENGTH_LONG).show()
             }
         }
     }

@@ -120,6 +120,14 @@ class AsrService : LifecycleService(), Ros2Runtime.Listener {
             "camera", "imu", "environment", "audio", "battery", "speaker", "gps", "diagnostics"
         )
 
+        private val ACTIVE_MODULE_STATES = setOf("STARTING", "RUNNING", "ERROR")
+
+        /** Names shown in the notification, most privacy-sensitive first. */
+        private val SENSOR_LABELS = linkedMapOf(
+            "camera" to "Camera", "audio" to "Mic", "gps" to "GPS",
+            "imu" to "IMU", "environment" to "Environment", "battery" to "Battery"
+        )
+
         /** User-selectable acquisition modules; speaker and diagnostics remain service support modules. */
         val CONFIGURABLE_SENSOR_MODULE_IDS = listOf(
             "camera", "imu", "environment", "audio", "battery", "gps"
@@ -182,6 +190,9 @@ class AsrService : LifecycleService(), Ros2Runtime.Listener {
     private var deviceId: Byte = 0
     private val heartbeatSeq = java.util.concurrent.atomic.AtomicInteger(0)
     private lateinit var heartbeatHandler: Handler
+    private val foregroundLock = Any()
+    private var foregroundTypes = 0
+    private var shownNotification: NotificationContent? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var multicastLock: WifiManager.MulticastLock? = null
@@ -212,6 +223,7 @@ class AsrService : LifecycleService(), Ros2Runtime.Listener {
                 }
 
                 updateDiagnosticsSnapshot(heartbeatAt = System.currentTimeMillis())
+                refreshForeground()
 
                 heartbeatHandler.postDelayed(this, 1000)
             }
@@ -273,6 +285,7 @@ class AsrService : LifecycleService(), Ros2Runtime.Listener {
         } else if ("camera" !in selected && "camera" in running) {
             moduleRegistry.stopModule("camera")
         }
+        markStreamingWithoutCamera()
         ensureForeground(sensorRuntime = true)
     }
 
@@ -308,10 +321,12 @@ class AsrService : LifecycleService(), Ros2Runtime.Listener {
 
     fun startModule(id: String) {
         if (id == "transport") setTcpEnabled(true) else moduleRegistry.startModule(id)
+        refreshForeground()
     }
 
     fun stopModule(id: String) {
         if (id == "transport") setTcpEnabled(false) else moduleRegistry.stopModule(id)
+        refreshForeground()
     }
 
     // ── Broadcast receivers ──────────────────────────────────────────────────
@@ -555,6 +570,7 @@ class AsrService : LifecycleService(), Ros2Runtime.Listener {
                     Log.i(TAG, "[CMD] Profile '$profileId' enabling: $modId")
                     moduleRegistry.startModule(modId)
                 }
+                refreshForeground()
             }
             ACTION_CAMERA_CONFIG  -> handleCameraConfig(intent)
             ACTION_FLASHLIGHT     -> {
@@ -656,6 +672,7 @@ class AsrService : LifecycleService(), Ros2Runtime.Listener {
                 val modules = PROFILES[profileId]
                     ?: return Result.failure(IllegalArgumentException("Unknown profile: $profileId"))
                 modules.forEach { moduleRegistry.startModule(it) }
+                refreshForeground()
                 return Result.success("Profile '$profileId' enabled: $modules")
             }
         })
@@ -718,7 +735,7 @@ class AsrService : LifecycleService(), Ros2Runtime.Listener {
                 }
             }
             withContext(Dispatchers.Main.immediate) {
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                leaveForeground()
                 stopSelf()
             }
             onComplete()
@@ -861,7 +878,7 @@ class AsrService : LifecycleService(), Ros2Runtime.Listener {
         val anyModeEnabled = prefs.getBoolean(PREF_RUNTIME_ENABLED, false) ||
             prefs.getBoolean(PREF_TCP_ENABLED, false) || prefs.getBoolean(PREF_ROS2_ENABLED, false)
         if (!anyModeEnabled) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
+            leaveForeground()
             stopSelf()
         }
     }
@@ -933,20 +950,46 @@ class AsrService : LifecycleService(), Ros2Runtime.Listener {
         )
     }
 
-    private fun ensureForeground(sensorRuntime: Boolean = false) {
-        createNotificationChannel()
-        val notification = createNotification()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val serviceType = if (sensorRuntime) {
-                val selected = getEnabledSensorModuleIds()
-                var selectedTypes = 0
-                if ("camera" in selected) selectedTypes = selectedTypes or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
-                if ("audio" in selected) selectedTypes = selectedTypes or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-                if ("gps" in selected) selectedTypes = selectedTypes or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-                if (selectedTypes == 0) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else selectedTypes
-            } else {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+    /**
+     * Sensors that are on, or about to be turned on by a runtime start. A sensor in ERROR stays
+     * listed because its driver can recover by itself (GPS does when Location is switched back on).
+     */
+    private fun activeSensorIds(starting: Boolean): List<String> {
+        val states = moduleRegistry.getModuleStatus()
+        val selected = getEnabledSensorModuleIds()
+        return CONFIGURABLE_SENSOR_MODULE_IDS.filter { id ->
+            states[id] in ACTIVE_MODULE_STATES || id in selected &&
+                (starting || id == "camera" && isRunning && cameraInitializationInProgress)
+        }
+    }
+
+    /** Holds the camera, microphone and location types only while those sensors are in use. */
+    private fun foregroundServiceTypes(activeSensors: List<String>): Int {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return 0
+        fun granted(permission: String) =
+            checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        var types = 0
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if ("camera" in activeSensors && granted(android.Manifest.permission.CAMERA)) {
+                types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
             }
+            if ("audio" in activeSensors && granted(android.Manifest.permission.RECORD_AUDIO)) {
+                types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            }
+        }
+        if ("gps" in activeSensors && granted(android.Manifest.permission.ACCESS_FINE_LOCATION)) {
+            types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        }
+        return if (types == 0) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else types
+    }
+
+    private fun ensureForeground(sensorRuntime: Boolean = false) = synchronized(foregroundLock) {
+        createNotificationChannel()
+        val activeSensors = activeSensorIds(starting = sensorRuntime && !isRunning)
+        val content = notificationContent(activeSensors)
+        val notification = createNotification(content)
+        val serviceType = foregroundServiceTypes(activeSensors)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             try {
                 startForeground(NOTIFICATION_ID, notification, serviceType)
             } catch (error: RuntimeException) {
@@ -957,6 +1000,32 @@ class AsrService : LifecycleService(), Ros2Runtime.Listener {
             }
         } else {
             startForeground(NOTIFICATION_ID, notification)
+        }
+        foregroundTypes = serviceType
+        shownNotification = content
+    }
+
+    /** Brings the service type and notification in line with the sensors and links now in use. */
+    private fun refreshForeground() {
+        synchronized(foregroundLock) {
+            if (shownNotification == null || pendingStart) return
+            val activeSensors = activeSensorIds(starting = false)
+            if (foregroundServiceTypes(activeSensors) != foregroundTypes) {
+                ensureForeground(sensorRuntime = isRunning)
+                return
+            }
+            val content = notificationContent(activeSensors)
+            if (content == shownNotification) return
+            getSystemService(NotificationManager::class.java)
+                ?.notify(NOTIFICATION_ID, createNotification(content))
+            shownNotification = content
+        }
+    }
+
+    private fun leaveForeground() {
+        synchronized(foregroundLock) {
+            shownNotification = null
+            stopForeground(STOP_FOREGROUND_REMOVE)
         }
     }
 
@@ -1010,8 +1079,17 @@ class AsrService : LifecycleService(), Ros2Runtime.Listener {
 
         isRunning = true
         startSensorModules()
+        markStreamingWithoutCamera()
+        refreshForeground()
         startHeartbeatLoop()
         Log.i(TAG, "[ASR] Runtime startup requested. DeviceId=$deviceId")
+    }
+
+    /** The camera reports its own start; without it nothing else would leave STARTING. */
+    private fun markStreamingWithoutCamera() {
+        if (isRunning && _runtimeState.value == RuntimeState.STARTING && "camera" !in getEnabledSensorModuleIds()) {
+            _runtimeState.value = RuntimeState.STREAMING
+        }
     }
 
     private fun startHeartbeatLoop() {
@@ -1292,6 +1370,7 @@ class AsrService : LifecycleService(), Ros2Runtime.Listener {
             _clientInfo.value = null
         }
         updateDiagnosticsSnapshot()
+        refreshForeground()
     }
 
     private fun restartRos2IfEnabled() {
@@ -1476,7 +1555,54 @@ class AsrService : LifecycleService(), Ros2Runtime.Listener {
         }
     }
 
-    private fun createNotification(): Notification {
+    private data class NotificationContent(
+        val title: String,
+        val text: String,
+        val streaming: Boolean,
+        val running: Boolean
+    )
+
+    /** Where sensor data is going right now; empty when nothing is connected. */
+    private fun shareDestinations(): List<String> = buildList {
+        if (tcpTransport.isConnected) {
+            add(if (tcpTransport.host == "127.0.0.1") "ASR Studio (USB)" else tcpTransport.host)
+        }
+        if (ros2Runtime.isEnabled() && ros2Runtime.isRuntimeReady()) add("ROS 2 network")
+    }
+
+    private fun isLocationTurnedOn(): Boolean = androidx.core.location.LocationManagerCompat.isLocationEnabled(
+        getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
+    )
+
+    /** State of the in-app location indicator, or null while GPS is off. */
+    fun locationStatus(): LocationStatus? {
+        val state = moduleRegistry.getModuleStatus()["gps"]
+        if (state == ModuleState.ERROR.name && !isLocationTurnedOn()) return LocationStatus.TurnedOff
+        if (state != ModuleState.RUNNING.name) return null
+        val destinations = shareDestinations()
+        return if (destinations.isEmpty()) LocationStatus.NotConnected
+        else LocationStatus.Sharing(destinations.joinToString(" + "))
+    }
+
+    private fun notificationContent(activeSensors: List<String>): NotificationContent {
+        val states = moduleRegistry.getModuleStatus()
+        val sensors = activeSensors.filter { states[it] != ModuleState.ERROR.name }
+        val destinations = shareDestinations()
+        val title = when {
+            "gps" !in sensors -> "ASR Runtime Active"
+            destinations.isEmpty() -> "Using your GPS location"
+            else -> "Sharing your GPS location"
+        }
+        val text = if (sensors.isEmpty()) {
+            "Node: ${getDeviceNodeName()}"
+        } else {
+            val target = if (destinations.isEmpty()) "Not connected" else "With ${destinations.joinToString(" + ")}"
+            (listOf(target) + SENSOR_LABELS.filterKeys { it in sensors }.values).joinToString(" • ")
+        } + if ("gps" in activeSensors && "gps" !in sensors) " • GPS waiting: Location is off" else ""
+        return NotificationContent(title, text, streaming = sensors.isNotEmpty(), running = isRunning)
+    }
+
+    private fun createNotification(content: NotificationContent): Notification {
         val intent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -1487,11 +1613,30 @@ class AsrService : LifecycleService(), Ros2Runtime.Listener {
             PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("ASR Runtime Active")
-            .setContentText("Node: ${getDeviceNodeName()}")
+            .setContentTitle(content.title)
+            .setContentText(content.text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(content.text))
             .setSmallIcon(R.drawable.ic_asr_notification)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .apply {
+                if (content.running) {
+                    // Live counter of how long the sensors have been on.
+                    setWhen(System.currentTimeMillis() - benchmarkProcessor.getRunningTimeMs())
+                    setShowWhen(true)
+                    setUsesChronometer(true)
+                }
+                // Opens the app, which asks before anything stops.
+                val stopIntent = PendingIntent.getActivity(
+                    this@AsrService,
+                    1,
+                    Intent(intent).setAction(MainActivity.ACTION_CONFIRM_STOP),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                addAction(0, if (content.streaming) "Stop streaming…" else "Close app…", stopIntent)
+            }
             .build()
     }
 }

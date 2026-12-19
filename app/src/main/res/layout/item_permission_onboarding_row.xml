@@ -45,6 +45,7 @@
             android:id="@+id/txtPermStatus"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:gravity="end"
             android:text="[ PENDING ]"
             android:fontFamily="@font/space_mono"
             android:textColor="#999999"

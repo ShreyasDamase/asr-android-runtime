@@ -8,6 +8,7 @@ import kotlinx.coroutines.launch
 import org.asr.runtime.core.AsrService
 import org.asr.runtime.core.ClientInfo
 import org.asr.runtime.core.DiagnosticsSnapshot
+import org.asr.runtime.core.LocationStatus
 import org.asr.runtime.core.RuntimeState
 import org.asr.runtime.ros2.Ros2State
 import org.asr.runtime.ros2.Ros2Status
@@ -25,6 +26,10 @@ class MainViewModel : ViewModel() {
 
     private val _moduleStatus = MutableStateFlow<Map<String, String>>(emptyMap())
     val moduleStatus: StateFlow<Map<String, String>> = _moduleStatus.asStateFlow()
+
+    /** Location indicator state; null while GPS is off. */
+    private val _locationSharing = MutableStateFlow<LocationStatus?>(null)
+    val locationSharing: StateFlow<LocationStatus?> = _locationSharing.asStateFlow()
 
     private val _ros2Status = MutableStateFlow(Ros2Status(Ros2State.DISABLED))
     val ros2Status: StateFlow<Ros2Status> = _ros2Status.asStateFlow()
@@ -65,6 +70,7 @@ class MainViewModel : ViewModel() {
             serviceJobs += viewModelScope.launch {
                 while (true) {
                     _moduleStatus.value = service.getModuleStatus()
+                    _locationSharing.value = service.locationStatus()
                     kotlinx.coroutines.delay(1000)
                 }
             }
@@ -74,6 +80,7 @@ class MainViewModel : ViewModel() {
             _clientInfo.value = null
             _diagnostics.value = DiagnosticsSnapshot()
             _moduleStatus.value = emptyMap()
+            _locationSharing.value = null
             _ros2Status.value = Ros2Status(Ros2State.DISABLED)
         }
     }

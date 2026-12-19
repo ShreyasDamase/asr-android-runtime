@@ -66,7 +66,7 @@
 <section class="ch" id="need"><span class="num">CHAPTER 3</span><h2>What you need</h2><ul><li>An Android phone (64-bit, Android 9 or newer) with ASR Android installed.</li><li>A computer with ROS 2 installed. <a href="https://docs.ros.org/en/rolling/Installation.html" target="_blank" rel="noopener noreferrer">The ROS 2 install guide</a> covers this.</li><li>Both on the same Wi-Fi, or joined by a USB cable.</li></ul></section>
 
 <section class="ch" id="first"><span class="num">CHAPTER 4</span><h2>Your first connection</h2>
-<ol class="steps"><li><strong>On the phone:</strong> open ASR Android and press <strong>START</strong>. Allow the permissions for the sensors you want.</li>
+<ol class="steps"><li><strong>On the phone:</strong> open ASR Android and press <strong>START</strong>. Allow the permissions for the sensors you want. For GPS, turn on Location when the app asks. A notification shows which sensors are on.</li>
 <li><strong>Choose how to connect:</strong> turn on <strong>WI-FI DDS</strong>. To use a cable instead, turn on Android's USB tethering and <strong>USB DDS</strong>.</li>
 <li><strong>On the computer:</strong> open a terminal where ROS 2 is set up and ask which nodes exist. Your phone's number will differ.<pre><code>ros2 node list</code></pre><p>You should see something like <code>/asr_android_222/asr_android_222</code>. If the list is empty, run it once more. If it's still empty, see <a href="#fix">chapter 10</a>.</p></li>
 <li><strong>See the topics:</strong><pre><code>ros2 topic list</code></pre></li>

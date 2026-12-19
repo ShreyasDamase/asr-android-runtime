@@ -39,3 +39,10 @@ data class DiagnosticsSnapshot(
     val lastHeartbeat: Long = 0,
     val uptimeMs: Long = 0
 )
+
+/** What the main screen shows about GPS while it is in use. */
+sealed class LocationStatus {
+    data class Sharing(val destination: String) : LocationStatus()
+    object NotConnected : LocationStatus()
+    object TurnedOff : LocationStatus()
+}

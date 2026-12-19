@@ -85,10 +85,10 @@ class AboutActivity : ComponentActivity() {
         findViewById<TextView>(R.id.btnAboutDeveloper).setTextColor(primary)
         findViewById<TextView>(R.id.txtAboutDeveloper).setTextColor(body)
 
-        @Suppress("DEPRECATION")
-        window.statusBarColor = background
-        @Suppress("DEPRECATION")
-        window.decorView.systemUiVisibility = if (dark) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
     }
 
     private fun setTextColorsRecursively(view: View, body: Int, secondary: Int) {

@@ -36,22 +36,22 @@ class PermissionOnboardingActivity : ComponentActivity() {
         PermissionItem(
             Manifest.permission.CAMERA,
             "CAMERA",
-            "Streams video frames to camera/image/compressed topic."
+            "Shares live video with your robot while streaming. A notification shows while it's on."
         ),
         PermissionItem(
             Manifest.permission.RECORD_AUDIO,
             "MICROPHONE",
-            "Publishes raw audio samples to audio/raw topic."
+            "Shares live sound with your robot while streaming. A notification shows while it's on."
         ),
         PermissionItem(
             Manifest.permission.ACCESS_FINE_LOCATION,
             "PRECISE GPS",
-            "Publishes geographic coordinates to gps (NavSatFix) topic."
+            "Shares your precise location with your robot while streaming. A notification shows while it's on."
         ),
         PermissionItem(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.POST_NOTIFICATIONS else "",
             "NOTIFICATIONS",
-            "Maintains persistent foreground service for ROS 2 background streaming.",
+            "Shows which sensors are on and lets you stop them at any time.",
             minSdk = Build.VERSION_CODES.TIRAMISU
         )
     )
@@ -122,8 +122,15 @@ class PermissionOnboardingActivity : ComponentActivity() {
                 rowBinding.txtPermStatus.text = "[ ALLOWED ]"
                 rowBinding.txtPermStatus.setTextColor(Color.parseColor("#4A9E5C")) // Nothing success green
             } else {
-                rowBinding.txtPermStatus.text = "[ ON DEMAND ]"
+                rowBinding.txtPermStatus.text = "[ ASKED WHEN USED ]"
                 rowBinding.txtPermStatus.setTextColor(Color.parseColor("#999999")) // Nothing secondary text
+            }
+
+            if (item.permission == Manifest.permission.ACCESS_FINE_LOCATION) {
+                val locationOn = androidx.core.location.LocationManagerCompat.isLocationEnabled(
+                    getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
+                )
+                rowBinding.txtPermStatus.append(if (locationOn) "\n[ LOCATION ON ]" else "\n[ LOCATION OFF ]")
             }
 
             binding.layoutPermissionRows.addView(rowBinding.root)

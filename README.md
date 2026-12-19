@@ -133,6 +133,10 @@ Some routers don't pass multicast between devices, and a firewall on the compute
    export ROS_STATIC_PEERS=192.168.1.5
    ```
 
+### Location and the notification
+
+While sensors run, Android shows a notification that lists them. With GPS on and connected, it says **Sharing your GPS location** and where the data goes, and the main screen shows a **LOCATION** indicator. If the phone's Location setting is off, the app asks you to turn it on; choose **Not now** to run the other sensors without GPS. **Stop streaming…** in the notification opens the app and asks before it closes.
+
 ### Locked screens
 
 The node keeps publishing while the phone is locked, because the app holds wake and Wi-Fi locks whenever the runtime or DDS is on. For a phone mounted on a robot, also exempt the app from battery optimization, since some phones stop background apps anyway.

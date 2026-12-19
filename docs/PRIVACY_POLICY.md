@@ -1,6 +1,6 @@
 # ASR Android Runtime Privacy Policy
 
-**Effective date: 5 November 2026**
+**Effective date: 20 December 2026**
 
 ASR Android Runtime turns an Android phone into a configurable sensor node for ROS 2 and ASR Studio. You choose which sensor modules to enable and which connection paths and destinations to use.
 
@@ -23,7 +23,11 @@ These connections are intended for your local robotics setup. The destination yo
 
 ## Background use and remote control
 
-After you tap START, selected sensors, including precise location, camera and microphone, keep sending data while the app is closed or the screen is off, until you tap STOP. Android shows an ongoing notification during this time.
+After you tap START, selected sensors, including precise location, camera and microphone, keep sending data while the app is closed or the screen is off, until you stop it. Android shows an ongoing notification during this time, which lists the active sensors. While GPS data is being sent, it says "Sharing your GPS location" and where the data goes.
+
+The app uses location only while GPS streaming is on, and the main screen shows a LOCATION indicator during that time. If the phone's Location setting is off, the app asks you to turn it on; you can decline and keep using the other sensors.
+
+You can stop with STOP in the app, or with "Stop streaming…" in the notification, which opens the app and asks you to confirm.
 
 START ON BOOT is off by default. When it is on, only the DDS node starts after a reboot; sensors wait until you open the app and tap START.
 

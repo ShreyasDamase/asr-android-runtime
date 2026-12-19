@@ -52,6 +52,9 @@ class GpsManager(
                 LocationManager.GPS_PROVIDER
             locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) ->
                 LocationManager.NETWORK_PROVIDER
+            // Location is off: wait on GPS so updates begin as soon as the user turns it on.
+            LocationManager.GPS_PROVIDER in locationManager.allProviders ->
+                LocationManager.GPS_PROVIDER
             else ->
                 LocationManager.PASSIVE_PROVIDER
         }
@@ -66,7 +69,7 @@ class GpsManager(
                 context.mainLooper
             )
             activeProvider = provider
-            state = ModuleState.RUNNING
+            state = if (locationManager.isProviderEnabled(provider)) ModuleState.RUNNING else ModuleState.ERROR
             Log.i(TAG, "GPS started with provider='$provider'")
         } catch (e: SecurityException) {
             Log.e(TAG, "GPS start failed — ACCESS_FINE_LOCATION permission not granted", e)
@@ -103,6 +106,8 @@ class GpsManager(
     override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
     override fun onProviderEnabled(provider: String) {
         Log.i(TAG, "[GPS] Provider enabled: $provider")
+        // Updates resume by themselves, so report GPS as in use again.
+        if (provider == activeProvider) state = ModuleState.RUNNING
     }
     override fun onProviderDisabled(provider: String) {
         Log.w(TAG, "[GPS] Provider disabled: $provider")
